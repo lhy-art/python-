@@ -1,0 +1,115 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import numpy as np
+import networkx as nx
+
+# 设置中文字体
+plt.rcParams['font.sans-serif'] = ['SimHei']
+plt.rcParams['axes.unicode_minus'] = False
+
+# ---------------------- 1. 数据读取 ----------------------
+def read_data():
+    """读取主数据和OD矩阵数据（以2019-2023年为例）"""
+    # 读取主数据
+    main_df = pd.read_csv('main_data_advanced.csv')
+    # 读取OD矩阵（合并2019-2023年数据）
+    od_dfs = []
+    for year in [2019, 2020, 2021, 2022, 2023]:
+        od_df = pd.read_csv(f'od_matrix_{year}.csv', index_col=0)
+        od_df['年份'] = year
+        od_dfs.append(od_df)
+    od_df = pd.concat(od_dfs, ignore_index=False)
+    return main_df, od_df
+
+# ---------------------- 2. 图片导出功能 ----------------------
+def export_spatial_heatmap(od_df_2023):
+    """导出2023年城市间数据流动热力图"""
+    # 提取2023年OD矩阵数据
+    cities = od_df_2023.index.tolist()
+    flow_matrix = od_df_2023.iloc[:, :-1].values  # 排除年份列
+    
+    # 绘制热力图
+    plt.figure(figsize=(12, 10))
+    im = plt.imshow(flow_matrix, cmap='YlOrRd', aspect='auto')
+    plt.colorbar(im, label='数据传输量_TB')
+    plt.title('2023年粤港澳大湾区城市间数据流动热力图', fontsize=16)
+    plt.xticks(range(len(cities)), cities, rotation=45, ha='right')
+    plt.yticks(range(len(cities)), cities)
+    plt.tight_layout()
+    plt.savefig('outputs/figures/2023_data_flow_heatmap.png', dpi=300, bbox_inches='tight')
+    plt.close()
+
+def export_time_trend(main_df):
+    """导出核心城市数据传输量时间趋势图"""
+    # 选择核心城市
+    core_cities = ['广州', '深圳', '香港', '东莞', '佛山']
+    trend_df = main_df[main_df['城市'].isin(core_cities)]
+    
+    # 绘制趋势图
+    plt.figure(figsize=(10, 6))
+    for city in core_cities:
+        city_data = trend_df[trend_df['城市'] == city].sort_values('年份')
+        plt.plot(city_data['年份'], city_data['跨境数据传输总量_TB'], marker='o', label=city)
+    
+    plt.xlabel('年份')
+    plt.ylabel('跨境数据传输总量_TB')
+    plt.title('核心城市跨境数据传输量时间趋势（2019-2023）', fontsize=14)
+    plt.legend()
+    plt.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.savefig('outputs/figures/core_cities_time_trend.png', dpi=300, bbox_inches='tight')
+    plt.close()
+
+def export_network_graph(od_df_2023):
+    """导出2023年城市间数据流动网络图"""
+    cities = od_df_2023.index.tolist()
+    # 确保矩阵列数与城市数量一致（只取和cities长度匹配的列）
+    flow_matrix = od_df_2023.iloc[:, :len(cities)].values  # 关键修复：列数限制为城市数量
+    
+    # 构建有向图
+    G = nx.DiGraph()
+    G.add_nodes_from(cities)
+    # 添加边（过滤低流量，仅保留传输量>500TB的边）
+    # # 循环范围改为矩阵的实际行列数（避免越界）
+    for i in range(flow_matrix.shape[0]):
+        for j in range(flow_matrix.shape[1]):
+            if i != j and flow_matrix[i, j] > 500:
+                src = cities[i]
+                dst = cities[j]
+                G.add_edge(src, dst, weight=flow_matrix[i, j]/1000)  # 权重缩放
+    
+    # 后续绘图代码不变...
+    plt.figure(figsize=(12, 10))
+    pos = nx.spring_layout(G, k=3, iterations=50)  # 布局优化
+    # 边的粗细按权重调整
+    edges = G.edges(data=True)
+    edge_weights = [d['weight'] for (u, v, d) in edges]
+    nx.draw_networkx_edges(G, pos, width=edge_weights, alpha=0.6, edge_color='red')
+    # 节点绘制
+    nx.draw_networkx_nodes(G, pos, node_size=2000, node_color='lightblue', alpha=0.8)
+    nx.draw_networkx_labels(G, pos, font_size=12)
+    
+    plt.title('2023年粤港澳大湾区数据流动网络图（仅显示>500TB边）', fontsize=16)
+    plt.axis('off')
+    plt.tight_layout()
+    plt.savefig('outputs/figures/2023_data_flow_network.png', dpi=300, bbox_inches='tight')
+    plt.close()
+
+# ---------------------- 3. 主函数执行 ----------------------
+if __name__ == "__main__":
+    # 创建输出目录（若不存在）
+    import os
+    os.makedirs('outputs/figures', exist_ok=True)
+    
+    # 读取数据
+    main_df, od_df = read_data()
+    
+    # 提取2023年OD矩阵（用于热力图和网络图）
+    od_df_2023 = od_df[od_df['年份'] == 2023].drop('年份', axis=1)
+    
+    # 导出图片
+    export_spatial_heatmap(od_df_2023)
+    export_time_trend(main_df)
+    export_network_graph(od_df_2023)
+    
+    print("基础数据读取和图片导出完成！")
